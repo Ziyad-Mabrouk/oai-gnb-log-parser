@@ -87,7 +87,11 @@ def parse_diff(diff: str) -> list[Change]:
     changes: list[Change] = []
     path = "(unknown path)"
     for line in diff.splitlines():
-        if line.startswith("+++ b/"):
+        # Track the path from both headers: deleted files have "+++ /dev/null",
+        # so "--- a/" is the only place their path appears.
+        if line.startswith("--- a/"):
+            path = line[6:]
+        elif line.startswith("+++ b/"):
             path = line[6:]
         elif line.startswith(("+", "-")) and not line.startswith(("+++", "---")):
             content = line[1:].strip()

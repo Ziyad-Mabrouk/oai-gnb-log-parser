@@ -46,6 +46,10 @@ PRODUCERS = {
 }
 # Literals passed to these calls go to the console log, not to the stats files.
 SKIP_CALLS_RE = re.compile(r"^(?:LOG_[A-Z_]+|AssertFatal|DevAssert|AssertError)$")
+# Literals passed to these calls are measurement labels: the parser exports any
+# label, so a label change is reported but does not count as a format change.
+LABEL_CALLS_RE = re.compile(r"^print_meas_log$")
+LABEL_PREFIX = "[label] "
 C_TOKEN_RE = re.compile(
     r'(?P<str>"(?:\\.|[^"\\\n])*")|(?P<chr>\'(?:\\.|[^\'\\\n])*\')'
     r"|(?P<com>//[^\n]*|/\*.*?\*/)|(?P<id>[A-Za-z_]\w*)|(?P<p>[(){};,])|(?P<ws>\s+)|(?P<o>.)",
@@ -157,7 +161,10 @@ def output_literals(body: str) -> list[str]:
         nonlocal current
         if current and any(part.startswith('"') for part in current) \
                 and not any(SKIP_CALLS_RE.match(call) for call in calls):
-            result.append("".join(part[1:-1] if part.startswith('"') else f"<{part}>" for part in current))
+            literal = "".join(part[1:-1] if part.startswith('"') else f"<{part}>" for part in current)
+            # The innermost named call decides: parentheses without a name are skipped
+            innermost = next((call for call in reversed(calls) if call), "")
+            result.append(LABEL_PREFIX + literal if LABEL_CALLS_RE.match(innermost) else literal)
         current = None
 
     for tok in C_TOKEN_RE.finditer(body):
@@ -190,10 +197,12 @@ def producer_signatures(repo: Path, tag: str) -> dict[tuple[str, str], tuple[str
     return sigs
 
 
-def producer_report(old_sigs: dict, new_sigs: dict) -> tuple[list[str], int]:
-    """Markdown section listing literal changes per producer, and the number of changed producers."""
+def producer_report(old_sigs: dict, new_sigs: dict) -> tuple[list[str], int, int]:
+    """Markdown section listing literal changes per producer, the number of changed
+    producers and the number of producers whose measurement labels only changed."""
     out: list[str] = []
     changed = 0
+    labels_only = 0
     for key, (new_path, new_lits) in new_sigs.items():
         old_path, old_lits = old_sigs[key]
         log, name = key
@@ -206,22 +215,28 @@ def producer_report(old_sigs: dict, new_sigs: dict) -> tuple[list[str], int]:
             continue
         if (old_path, old_lits) == (new_path, new_lits):
             continue
-        changed += 1
-        out += [f"### `{log}`: `{name}` (`{new_path}`)", ""]
+        if old_path == new_path and [lit for lit in old_lits if not lit.startswith(LABEL_PREFIX)] \
+                == [lit for lit in new_lits if not lit.startswith(LABEL_PREFIX)]:
+            labels_only += 1
+            out += [f"### `{log}`: `{name}` (`{new_path}`), measurement labels only", "",
+                    "Exported by the parser whatever the label: no parser change needed.", ""]
+        else:
+            changed += 1
+            out += [f"### `{log}`: `{name}` (`{new_path}`)", ""]
         if old_path != new_path:
             out += [f"Moved from `{old_path}`.", ""]
         delta = [line for line in difflib.unified_diff(old_lits, new_lits, lineterm="", n=1)
                  if not line.startswith(("---", "+++"))]
         if delta:
             out += ["```diff", *delta, "```", ""]
-    return out, changed
+    return out, changed, labels_only
 
 
 def markdown_report(old_tag: str, new_tag: str, changes: list[Change], repository: str,
-                    producers: tuple[list[str], int] = ([], 0)) -> str:
+                    producers: tuple[list[str], int, int] = ([], 0, 0)) -> str:
     added = [change for change in changes if change.kind == "added"]
     removed = [change for change in changes if change.kind == "removed"]
-    producer_lines, producers_changed = producers
+    producer_lines, producers_changed, producers_labels_only = producers
     out = [
         f"# OAI log format watch: {old_tag} → {new_tag}",
         "",
@@ -229,6 +244,7 @@ def markdown_report(old_tag: str, new_tag: str, changes: list[Change], repositor
         "Suggested fields are hints from the source code; confirm them before changing the parser.",
         "",
         f"- Changed stats file producer functions: **{producers_changed}**",
+        f"- Producer functions with measurement label changes only: **{producers_labels_only}**",
         f"- Added log lines detected: **{len(added)}**",
         f"- Removed log lines detected: **{len(removed)}**",
         "",

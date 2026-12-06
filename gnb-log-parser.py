@@ -70,10 +70,14 @@ def parse_logs():
                         prach_i0 = float(f"{match.group(1)}.{match.group(2)}")
                         get_or_create_metric("oai_gnb_l1_prach_i0_db", "PRACH I0 value (dB)", []).set(prach_i0)
                     elif collecting_matrix:
-                        nums = re.findall(r"-?\d+", line)
-                        prb_noise_values.extend(map(int, nums))
-            
+                        # Blacklisted PRBs are printed as " X.": keep their slot so that
+                        # the following PRB indices stay correct.
+                        cells = re.findall(r"-?\d+|X", line)
+                        prb_noise_values.extend(None if c == "X" else int(c) for c in cells)
+
             for i, val in enumerate(prb_noise_values):
+                if val is None:
+                    continue
                 get_or_create_metric("oai_gnb_l1_i0_noise_offset_db", "PRB I0 noise deviation from average in dB", ["prb", "prb_index"]).labels(prb=str(i).zfill(3), prb_index=str(i)).set(val)
 
     except Exception as e:

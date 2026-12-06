@@ -12,6 +12,12 @@ log_paths = {
     "rrc": "/oai-gnb-logs/nrRRC_stats.log",
 }
 
+# print_meas_log() line (common/utils/time_meas.c), printed only for measurements with trials:
+# "<name>:  <avg> us; <max> us; <std> us; <trials>; <min> us; <d1> us; <q1> us; <median> us; <q3> us; <d9> us;"
+CPU_MEAS_NUM = r"\s*-?(?:\d+\.\d+|nan|inf) us"
+CPU_MEAS_RE = re.compile(rf"^\s*(\S.*?):((?:{CPU_MEAS_NUM};){{3}}\s*\d+;(?:{CPU_MEAS_NUM};){{6}})\s*$")
+CPU_MEAS_STATS = ("avg", "max", "std", "min", "d1", "q1", "median", "q3", "d9")
+
 def get_or_create_metric(metric_name, description, labelnames):
     if metric_name not in metric_defs:
         metric_defs[metric_name] = Gauge(metric_name, description, labelnames=labelnames, registry=registry)
@@ -69,6 +75,13 @@ def parse_logs():
                     elif match := re.search(r"PRACH I0 = (\d+)\.(\d+) dB", line):
                         prach_i0 = float(f"{match.group(1)}.{match.group(2)}")
                         get_or_create_metric("oai_gnb_l1_prach_i0_db", "PRACH I0 value (dB)", []).set(prach_i0)
+                    elif match := CPU_MEAS_RE.match(line):
+                        # Any label is exported, so new or renamed measurements need no parser change
+                        name = match.group(1).strip()
+                        values = match.group(2).split(";")
+                        for stat, v in zip(CPU_MEAS_STATS, values[:3] + values[4:]):
+                            get_or_create_metric("oai_gnb_l1_cpu_us", "L1 CPU measurement (us)", ["name", "stat"]).labels(name=name, stat=stat).set(float(v.replace("us", "")))
+                        get_or_create_metric("oai_gnb_l1_cpu_trials", "L1 CPU measurement trials", ["name"]).labels(name=name).set(int(values[3]))
                     elif collecting_matrix:
                         # Blacklisted PRBs are printed as " X.": keep their slot so that
                         # the following PRB indices stay correct.

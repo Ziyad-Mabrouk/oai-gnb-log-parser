@@ -169,7 +169,7 @@ def parse_logs():
 
                         get_or_create_metric("oai_gnb_mac_dl_bler", "DLSCH BLER", ["rnti"]).labels(rnti=current_rnti).set(float(match.group(9)))
                         get_or_create_metric("oai_gnb_mac_dl_mcs", "DLSCH MCS", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(11)))
-                        get_or_create_metric("oai_gnb_mac_cce_fail", "CCE failures", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(12)))
+                        get_or_create_metric("oai_gnb_mac_dl_cce_fail", "DL CCE allocation failures", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(12)))
                         if match.group(13) is not None:
                             get_or_create_metric("oai_gnb_mac_dl_goodput_mbps","DL goodput Mbps",["rnti"]).labels(rnti=current_rnti).set(float(match.group(13)))
                         if rssi := re.search(r"\) RSSI (-?\d+(?:\.\d+)?), BLER", line):
@@ -189,7 +189,7 @@ def parse_logs():
                         get_or_create_metric("oai_gnb_mac_nprb", "Allocated PRBs", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(12)))
                         get_or_create_metric("oai_gnb_mac_ul_snr_avg_db", "Average ULSCH SNR", ["rnti"]).labels(rnti=current_rnti).set(float(match.group(13)))
                         get_or_create_metric("oai_gnb_mac_ul_snr_delta_db", "Difference between measured and target ULSCH SNR", ["rnti"]).labels(rnti=current_rnti).set(float(match.group(14)))
-                        get_or_create_metric("oai_gnb_mac_cce_fail","CCE Failures", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(15)))
+                        get_or_create_metric("oai_gnb_mac_ul_cce_fail", "UL CCE allocation failures", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(15)))
                         if match.group(16) is not None:
                             get_or_create_metric("oai_gnb_mac_ul_goodput_mbps", "UL Goodput", ["rnti"]).labels(rnti=current_rnti).set(float(match.group(16)))
                         if rssi := re.search(r"RSSI (-?\d+(?:\.\d+)?) CCE fail", line):

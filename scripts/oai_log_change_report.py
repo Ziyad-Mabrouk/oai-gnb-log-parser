@@ -277,20 +277,32 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", default=os.environ.get("OAI_REPOSITORY", DEFAULT_REPOSITORY),
                         help="Git URL or local path of the OAI source repository")
-    parser.add_argument("--from-tag", help="Previous weekly tag (default: second to last tag found)")
+    parser.add_argument("--from-tag", help="Previous weekly tag (default: tag in --reviewed-tag-file, "
+                                           "else second to last tag found)")
     parser.add_argument("--to-tag", help="Target weekly tag (default: last tag found)")
     parser.add_argument("--output", default="oai-log-change-report.md")
     parser.add_argument("--fail-on-producer-change", action="store_true",
                         help="Exit with code 1 if a stats producer function changed")
+    parser.add_argument("--reviewed-tag-file", default="OAI_REVIEWED_TAG",
+                        help="File holding the last OAI tag checked against the parser")
     opts = parser.parse_args()
 
     tags = weekly_tags(opts.repository)
     if len(tags) < 2:
         raise RuntimeError(f"Fewer than two weekly tags found in {opts.repository}")
-    old_tag = opts.from_tag or tags[-2]
+    reviewed = Path(opts.reviewed_tag_file)
+    # Comparing from the last reviewed tag keeps a change reported until it is reviewed,
+    # even if a week is skipped or OAI publishes no new tag.
+    old_tag = opts.from_tag or (reviewed.read_text().strip() if reviewed.is_file() else tags[-2])
     new_tag = opts.to_tag or tags[-1]
     if old_tag not in tags or new_tag not in tags:
         raise RuntimeError(f"Requested tags not found. Recent tags: {', '.join(tags[-8:])}")
+    output = Path(opts.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if old_tag == new_tag:
+        output.write_text(f"# OAI log format watch: {new_tag}\n\nNo OAI tag newer than {old_tag}.\n", encoding="utf-8")
+        print(f"Report written: {output} (no tag newer than {old_tag})")
+        return 0
 
     with tempfile.TemporaryDirectory(prefix="oai-log-watch-") as temp:
         repo = Path(temp) / "oai"
@@ -301,8 +313,6 @@ def main() -> int:
         producers = producer_report(producer_signatures(repo, old_tag), producer_signatures(repo, new_tag))
 
     report = markdown_report(old_tag, new_tag, parse_diff(diff), opts.repository, producers)
-    output = Path(opts.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(report, encoding="utf-8")
     print(f"Report written: {output} ({old_tag} → {new_tag})")
     if opts.fail_on_producer_change and producers[1]:

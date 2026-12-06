@@ -124,11 +124,11 @@ def parse_logs():
                         for i, v in enumerate(pmi_parts):
                             get_or_create_metric("oai_gnb_mac_pmi", "PMI component", ["rnti", "index"]).labels(rnti=current_rnti, index=str(i)).set(int(v))
 
-                    if match := re.search(r"UE .*? dlsch_rounds (\d+)/(\d+)/(\d+)/(\d+), dlsch_errors (\d+), pucch0_DTX (\d+)(?: \(SNR ([+-]?\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)(?: dB)?\))?(?: RSSI -?\d+(?:\.\d+)?)?, BLER ([\d.]+) MCS \((\d+)\) (\d+)(?: \(Qm \d+\))? CCE fail (\d+)(?:, goodput ([\d.]+) Mbps)?", line):
-                        get_or_create_metric("oai_gnb_mac_dlsch_rounds_a", "DLSCH HARQ Round A", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(1)))
-                        get_or_create_metric("oai_gnb_mac_dlsch_rounds_b", "DLSCH HARQ Round B", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(2)))
-                        get_or_create_metric("oai_gnb_mac_dlsch_rounds_c", "DLSCH HARQ Round C", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(3)))
-                        get_or_create_metric("oai_gnb_mac_dlsch_rounds_d", "DLSCH HARQ Round D", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(4)))
+                    # One value per HARQ round: 1 (disable_harq) to 8 (MACRLCs dl_harq_round_max)
+                    if match := re.search(r"UE .*? dlsch_rounds (\d+)(?:/(\d+))?(?:/(\d+))?(?:/(\d+))?(?:/\d+)*, dlsch_errors (\d+), pucch0_DTX (\d+)(?: \(SNR ([+-]?\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)(?: dB)?\))?(?: RSSI -?\d+(?:\.\d+)?)?, BLER ([\d.]+) MCS \((\d+)\) (\d+)(?: \(Qm \d+\))? CCE fail (\d+)(?:, goodput ([\d.]+) Mbps)?", line):
+                        for i, v in enumerate(re.search(r"dlsch_rounds ([\d/]+)", line).group(1).split("/")):
+                            r = chr(ord("a") + i)
+                            get_or_create_metric(f"oai_gnb_mac_dlsch_rounds_{r}", f"DLSCH HARQ Round {r.upper()}", ["rnti"]).labels(rnti=current_rnti).set(int(v))
                         get_or_create_metric("oai_gnb_mac_dlsch_errors", "DLSCH Errors", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(5)))
                         get_or_create_metric("oai_gnb_mac_pucch0_dtx", "PUCCH0 DTX", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(6)))
 
@@ -144,11 +144,10 @@ def parse_logs():
                         if rssi := re.search(r"\) RSSI (-?\d+(?:\.\d+)?), BLER", line):
                             get_or_create_metric("oai_gnb_mac_pucch_rssi", "PUCCH RSSI", ["rnti"]).labels(rnti=current_rnti).set(float(rssi.group(1)))
 
-                    if match := re.search(r"UE .*?ulsch_rounds (\d+)/(\d+)/(\d+)/(\d+), ulsch_errors (\d+), ulsch_DTX (\d+), BLER ([\d.]+) MCS \((\d+)\) (\d+) \(Qm (\d+) deltaMCS ([+-]?\d+(?:\.\d+)?)(?: dB)?\) NPRB (\d+) SNR ([+-]?\d+(?:\.\d+)?) \(([+-]?\d+(?:\.\d+)?)\)(?: dB)?(?: RSSI -?\d+(?:\.\d+)?)? CCE fail (\d+)(?:, goodput ([\d.]+) Mbps)?", line):
-                        get_or_create_metric("oai_gnb_mac_ulsch_rounds_a", "ULSCH HARQ Round A", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(1)))
-                        get_or_create_metric("oai_gnb_mac_ulsch_rounds_b", "ULSCH HARQ Round B", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(2)))
-                        get_or_create_metric("oai_gnb_mac_ulsch_rounds_c", "ULSCH HARQ Round C", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(3)))
-                        get_or_create_metric("oai_gnb_mac_ulsch_rounds_d", "ULSCH HARQ Round D", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(4)))
+                    if match := re.search(r"UE .*?ulsch_rounds (\d+)(?:/(\d+))?(?:/(\d+))?(?:/(\d+))?(?:/\d+)*, ulsch_errors (\d+), ulsch_DTX (\d+), BLER ([\d.]+) MCS \((\d+)\) (\d+) \(Qm (\d+) deltaMCS ([+-]?\d+(?:\.\d+)?)(?: dB)?\) NPRB (\d+) SNR ([+-]?\d+(?:\.\d+)?) \(([+-]?\d+(?:\.\d+)?)\)(?: dB)?(?: RSSI -?\d+(?:\.\d+)?)? CCE fail (\d+)(?:, goodput ([\d.]+) Mbps)?", line):
+                        for i, v in enumerate(re.search(r"ulsch_rounds ([\d/]+)", line).group(1).split("/")):
+                            r = chr(ord("a") + i)
+                            get_or_create_metric(f"oai_gnb_mac_ulsch_rounds_{r}", f"ULSCH HARQ Round {r.upper()}", ["rnti"]).labels(rnti=current_rnti).set(int(v))
                         get_or_create_metric("oai_gnb_mac_ulsch_errors", "ULSCH Errors", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(5)))
                         get_or_create_metric("oai_gnb_mac_ulsch_dtx", "ULSCH DTX", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(6)))
                         get_or_create_metric("oai_gnb_mac_ul_bler", "ULSCH BLER", ["rnti"]).labels(rnti=current_rnti).set(float(match.group(7)))

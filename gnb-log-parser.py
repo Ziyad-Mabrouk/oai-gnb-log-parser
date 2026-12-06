@@ -103,13 +103,17 @@ def parse_logs():
                         current_cu_ue_id = None
 
                     # PH is signed (38.133 Table 10.1.17.1-1: -32..38 dB)
-                    if match := re.search(r"UE RNTI (\w+)(?: PCI \d+ CellID \d+)? CU-UE-ID (\d+).*?PH (-?\d+) dB.*?PCMAX (\d+) dBm(?:.*?average RSRP (-?\d+))?", line):
+                    if match := re.search(r"UE RNTI (\w+)(?: PCI \d+ CellID \d+)? CU-UE-ID (\d+).*?PH (-?\d+) dB.*?PCMAX (\d+) dBm(?:.*?average RSRP (-?\d+))?(?:.*?average SINR (-?\d+)\.(-?\d+))?", line):
                         current_rnti = match.group(1)
                         current_cu_ue_id = match.group(2)
                         get_or_create_metric("oai_gnb_mac_ph", "Power Headroom", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(3)))
                         get_or_create_metric("oai_gnb_mac_pcmax", "PCMAX", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(4)))
                         if match.group(5) is not None:
                             get_or_create_metric("oai_gnb_mac_avg_rsrp", "Average RSRP", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(5)))
+                        if match.group(6) is not None:
+                            # OAI prints SINRx10 as "%d.%d" of x/10 and x%10: both parts carry
+                            # the sign ("-1.-5" = -1.5, "0.-5" = -0.5), so sum them.
+                            get_or_create_metric("oai_gnb_mac_avg_sinr_db", "Average SINR (dB)", ["rnti"]).labels(rnti=current_rnti).set(int(match.group(6)) + int(match.group(7)) / 10)
 
                     if not current_rnti:
                         continue

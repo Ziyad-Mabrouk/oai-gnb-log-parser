@@ -23,6 +23,14 @@ def get_or_create_metric(metric_name, description, labelnames):
         metric_defs[metric_name] = Gauge(metric_name, description, labelnames=labelnames, registry=registry)
     return metric_defs[metric_name]
 
+def export_cpu_meas(layer, match, **labels):
+    """Export a CPU_MEAS_RE match as oai_gnb_<layer>_cpu_us and oai_gnb_<layer>_cpu_trials."""
+    labels["name"] = match.group(1).strip()
+    values = match.group(2).split(";")
+    for stat, v in zip(CPU_MEAS_STATS, values[:3] + values[4:]):
+        get_or_create_metric(f"oai_gnb_{layer}_cpu_us", f"{layer.upper()} CPU measurement (us)", [*labels, "stat"]).labels(**labels, stat=stat).set(float(v.replace("us", "")))
+    get_or_create_metric(f"oai_gnb_{layer}_cpu_trials", f"{layer.upper()} CPU measurement trials", [*labels]).labels(**labels).set(int(values[3]))
+
 def parse_logs():
     global registry, metric_defs
     # Reset registry and metrics to avoid exporting stale values
@@ -77,11 +85,7 @@ def parse_logs():
                         get_or_create_metric("oai_gnb_l1_prach_i0_db", "PRACH I0 value (dB)", []).set(prach_i0)
                     elif match := CPU_MEAS_RE.match(line):
                         # Any label is exported, so new or renamed measurements need no parser change
-                        name = match.group(1).strip()
-                        values = match.group(2).split(";")
-                        for stat, v in zip(CPU_MEAS_STATS, values[:3] + values[4:]):
-                            get_or_create_metric("oai_gnb_l1_cpu_us", "L1 CPU measurement (us)", ["name", "stat"]).labels(name=name, stat=stat).set(float(v.replace("us", "")))
-                        get_or_create_metric("oai_gnb_l1_cpu_trials", "L1 CPU measurement trials", ["name"]).labels(name=name).set(int(values[3]))
+                        export_cpu_meas("l1", match)
                     elif collecting_matrix:
                         # Blacklisted PRBs are printed as " X.": keep their slot so that
                         # the following PRB indices stay correct.
@@ -103,7 +107,17 @@ def parse_logs():
                 lines = f.readlines()
                 current_rnti = None
                 current_cu_ue_id = None
+                current_cell = "0"
                 for line in lines:
+                    if match := re.match(r"=== Cell (\d+) ===", line):
+                        current_cell = match.group(1)
+                        continue
+                    if match := CPU_MEAS_RE.match(line):
+                        # Scheduler timings, written per cell after the UE blocks
+                        current_rnti = None
+                        export_cpu_meas("mac", match, cell=current_cell)
+                        continue
+
                     if match := re.search(r"CU-UE-ID \(none\)", line):
                         current_rnti = None
                         current_cu_ue_id = None

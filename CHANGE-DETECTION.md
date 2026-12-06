@@ -5,7 +5,7 @@ Every Monday, the workflow `.github/workflows/oai-log-change-report.yml` compare
 1. **Stats file formats**: for each function writing `nrMAC_stats.log`, `nrL1_stats.log` or `nrRRC_stats.log` (`PRODUCERS` list in the script), the string literals of the function are extracted at both tags and compared. The function is looked up by name in the whole repository: a move to another file is reported, and a missing function is highlighted (⚠️).
 2. **Other log lines (heuristic hints)**: added/removed log lines under `openair1/` and `openair2/`, with the source identifiers that may match new fields.
 
-The report can be downloaded as an artifact of the GitHub Actions run (kept 90 days). The workflow does not change the parser, creates no commit or pull request and uses no repository secret. The script can also be run locally:
+The report is shown in the GitHub Actions run summary and can be downloaded as an artifact (kept 90 days). With `--fail-on-producer-change`, the run fails (code 1) when a stats producer function changed, which triggers the usual GitHub notification; code 2 is kept for errors. The workflow does not change the parser, creates no commit or pull request and uses no repository secret. The script can also be run locally:
 
 ```sh
 python3 scripts/oai_log_change_report.py --from-tag 2026.w45 --to-tag 2026.w46 --output /tmp/oai-report.md

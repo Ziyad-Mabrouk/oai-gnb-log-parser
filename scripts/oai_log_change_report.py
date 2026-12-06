@@ -264,6 +264,8 @@ def main() -> int:
     parser.add_argument("--from-tag", help="Previous weekly tag (default: second to last tag found)")
     parser.add_argument("--to-tag", help="Target weekly tag (default: last tag found)")
     parser.add_argument("--output", default="oai-log-change-report.md")
+    parser.add_argument("--fail-on-producer-change", action="store_true",
+                        help="Exit with code 1 if a stats producer function changed")
     opts = parser.parse_args()
 
     tags = weekly_tags(opts.repository)
@@ -287,6 +289,10 @@ def main() -> int:
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(report, encoding="utf-8")
     print(f"Report written: {output} ({old_tag} → {new_tag})")
+    if opts.fail_on_producer_change and producers[1]:
+        # Distinct from errors (exit 2) so CI can flag the run for review.
+        print(f"Stats formats changed: {producers[1]} function(s) to review", file=sys.stderr)
+        return 1
     return 0
 
 

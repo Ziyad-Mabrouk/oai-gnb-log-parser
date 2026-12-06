@@ -19,8 +19,12 @@ jobs:
         with:
           python-version: "3.x"
       - name: Compare OAI weekly tags
-        run: python scripts/oai_log_change_report.py --output oai-log-change-report.md
+        run: python scripts/oai_log_change_report.py --fail-on-producer-change --output oai-log-change-report.md
+      - name: Show report in job summary
+        if: ${{ !cancelled() && hashFiles('oai-log-change-report.md') != '' }}
+        run: cat oai-log-change-report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Publish report as workflow artifact
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: oai-log-change-report

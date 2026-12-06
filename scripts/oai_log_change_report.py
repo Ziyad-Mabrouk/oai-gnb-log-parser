@@ -41,7 +41,9 @@ STATS_HINT_RE = re.compile(
 PRODUCERS = {
     "nrMAC_stats.log": ["nrmac_stats_thread", "dump_mac_stats"],
     "nrL1_stats.log": ["nrL1_stats_thread", "dump_L1_meas_stats", "dump_nr_I0_stats",
-                       "dump_pdsch_stats", "dump_pusch_stats", "print_meas_log_header", "print_meas_log"],
+                       "dump_pdsch_stats", "dump_pusch_stats"],
+    # Timing lines of both files: their format is read by the parser, their labels are not
+    "nrL1_stats.log, nrMAC_stats.log": ["print_meas_log_header", "print_meas_log"],
     "nrRRC_stats.log": ["write_rrc_stats", "print_rrc_meas", "print_meas_result_quantity", "dump_du_info"],
 }
 # Literals passed to these calls go to the console log, not to the stats files.

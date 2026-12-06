@@ -1,0 +1,29 @@
+name: OAI log format change report
+
+on:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout parser repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Compare OAI weekly tags
+        run: python scripts/oai_log_change_report.py --output oai-log-change-report.md
+      - name: Publish report as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oai-log-change-report
+          path: oai-log-change-report.md
+          if-no-files-found: error
+          retention-days: 90

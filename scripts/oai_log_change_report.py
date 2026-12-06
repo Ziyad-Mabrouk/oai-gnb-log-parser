@@ -7,6 +7,7 @@ This is a review aid: it never edits the parser or creates a commit/PR.
 from __future__ import annotations
 
 import argparse
+import difflib
 import os
 import re
 import subprocess
@@ -35,6 +36,22 @@ STATS_HINT_RE = re.compile(
     r"current_RI|total_bytes|ulsch_power|noise_power|UE RNTI)\b",
     re.IGNORECASE,
 )
+# Functions writing the stats files, located by name anywhere in the tree so
+# that a move to another file or directory is still tracked.
+PRODUCERS = {
+    "nrMAC_stats.log": ["nrmac_stats_thread", "dump_mac_stats"],
+    "nrL1_stats.log": ["nrL1_stats_thread", "dump_L1_meas_stats", "dump_nr_I0_stats",
+                       "dump_pdsch_stats", "dump_pusch_stats", "print_meas_log_header", "print_meas_log"],
+    "nrRRC_stats.log": ["write_rrc_stats", "print_rrc_meas", "print_meas_result_quantity", "dump_du_info"],
+}
+# Literals passed to these calls go to the console log, not to the stats files.
+SKIP_CALLS_RE = re.compile(r"^(?:LOG_[A-Z_]+|AssertFatal|DevAssert|AssertError)$")
+C_TOKEN_RE = re.compile(
+    r'(?P<str>"(?:\\.|[^"\\\n])*")|(?P<chr>\'(?:\\.|[^\'\\\n])*\')'
+    r"|(?P<com>//[^\n]*|/\*.*?\*/)|(?P<id>[A-Za-z_]\w*)|(?P<p>[(){};,])|(?P<ws>\s+)|(?P<o>.)",
+    re.S,
+)
+NOT_FOUND = "<NOT FOUND>"
 
 
 @dataclass
@@ -106,28 +123,131 @@ def parse_diff(diff: str) -> list[Change]:
     return changes
 
 
-def markdown_report(old_tag: str, new_tag: str, changes: list[Change], repository: str) -> str:
+def find_function(repo: Path, tag: str, name: str) -> tuple[str, str] | None:
+    """Return (path, source) of the first non-test C definition of `name` at `tag`."""
+    grep = subprocess.run(["git", "-C", str(repo), "grep", "-l", "-E", rf"\b{name}\s*\(", tag, "--", "*.c"],
+                          text=True, capture_output=True)
+    for row in grep.stdout.splitlines():
+        path = row.split(":", 1)[1]
+        if "/SIMULATION/" in path or "/tests/" in path:
+            continue
+        src = run(["git", "-C", str(repo), "show", f"{tag}:{path}"])
+        header = re.search(rf"^[A-Za-z_][^;{{}}()]*\b{name}\s*\([^;{{]*\)\s*\{{", src, re.M)
+        if not header:
+            continue
+        depth = 0
+        for tok in C_TOKEN_RE.finditer(src, header.end() - 1):
+            if tok.group("p") == "{":
+                depth += 1
+            elif tok.group("p") == "}":
+                depth -= 1
+                if depth == 0:
+                    return path, src[header.start():tok.end()]
+    return None
+
+
+def output_literals(body: str) -> list[str]:
+    """Ordered string literals of a function body, adjacent literals and PRI* macros joined."""
+    result: list[str] = []
+    calls: list[str] = []
+    last_id = ""
+    current: list[str] | None = None
+
+    def flush() -> None:
+        nonlocal current
+        if current and any(part.startswith('"') for part in current) \
+                and not any(SKIP_CALLS_RE.match(call) for call in calls):
+            result.append("".join(part[1:-1] if part.startswith('"') else f"<{part}>" for part in current))
+        current = None
+
+    for tok in C_TOKEN_RE.finditer(body):
+        kind, text = tok.lastgroup, tok.group()
+        if kind in ("ws", "com"):
+            continue
+        if kind == "str" or (kind == "id" and text.startswith("PRI")):
+            current = (current or []) + [text]
+            continue
+        flush()
+        if kind == "id":
+            last_id = text
+            continue
+        if text == "(":
+            calls.append(last_id)
+        elif text == ")" and calls:
+            calls.pop()
+        last_id = ""
+    flush()
+    return result
+
+
+def producer_signatures(repo: Path, tag: str) -> dict[tuple[str, str], tuple[str, list[str]]]:
+    """Map (stats file, function) to (source path, output literals) at `tag`."""
+    sigs = {}
+    for log, names in PRODUCERS.items():
+        for name in names:
+            found = find_function(repo, tag, name)
+            sigs[(log, name)] = (found[0], output_literals(found[1])) if found else (NOT_FOUND, [])
+    return sigs
+
+
+def producer_report(old_sigs: dict, new_sigs: dict) -> tuple[list[str], int]:
+    """Markdown section listing literal changes per producer, and the number of changed producers."""
+    out: list[str] = []
+    changed = 0
+    for key, (new_path, new_lits) in new_sigs.items():
+        old_path, old_lits = old_sigs[key]
+        log, name = key
+        if old_path == new_path == NOT_FOUND:
+            continue  # absent from both tags: nothing changed
+        if new_path == NOT_FOUND:
+            changed += 1
+            out += [f"### ⚠️ `{log}`: function `{name}` not found", "",
+                    "Renamed, removed or moved out of reach: update `PRODUCERS` and check the parser.", ""]
+            continue
+        if (old_path, old_lits) == (new_path, new_lits):
+            continue
+        changed += 1
+        out += [f"### `{log}`: `{name}` (`{new_path}`)", ""]
+        if old_path != new_path:
+            out += [f"Moved from `{old_path}`.", ""]
+        delta = [line for line in difflib.unified_diff(old_lits, new_lits, lineterm="", n=1)
+                 if not line.startswith(("---", "+++"))]
+        if delta:
+            out += ["```diff", *delta, "```", ""]
+    return out, changed
+
+
+def markdown_report(old_tag: str, new_tag: str, changes: list[Change], repository: str,
+                    producers: tuple[list[str], int] = ([], 0)) -> str:
     added = [change for change in changes if change.kind == "added"]
     removed = [change for change in changes if change.kind == "removed"]
+    producer_lines, producers_changed = producers
     out = [
         f"# OAI log format watch: {old_tag} → {new_tag}",
         "",
         f"Source repository: `{repository}`. Static report based on changed lines containing log calls or format strings.",
         "Suggested fields are hints from the source code; confirm them before changing the parser.",
         "",
+        f"- Changed stats file producer functions: **{producers_changed}**",
         f"- Added log lines detected: **{len(added)}**",
         f"- Removed log lines detected: **{len(removed)}**",
         "",
+        "## Stats file formats",
+        "",
+        "String literals of the functions writing `nrMAC_stats.log`, `nrL1_stats.log` and `nrRRC_stats.log`.",
+        "",
     ]
+    out += producer_lines or ["No change.", ""]
+    out += ["## Other log lines (heuristic hints)", ""]
     if not changes:
         out += ["No log producer change detected in the watched scope.", ""]
     for kind, group in (("Added", added), ("Removed", removed)):
-        out += [f"## {kind}", ""]
+        out += [f"### {kind}", ""]
         if not group:
             out += ["None.", ""]
             continue
         for item in group:
-            out += [f"### `{item.path}`", "", "```c", item.line, "```", ""]
+            out += [f"#### `{item.path}`", "", "```c", item.line, "```", ""]
             if item.fields:
                 out += [f"- Format specifiers found: `{', '.join(item.fields)}`"]
             if item.suggestions:
@@ -160,8 +280,9 @@ def main() -> int:
         run(["git", "-C", str(repo), "remote", "add", "origin", opts.repository])
         run(["git", "-C", str(repo), "fetch", "--quiet", "--depth", "1", "origin", f"refs/tags/{old_tag}:refs/tags/{old_tag}", f"refs/tags/{new_tag}:refs/tags/{new_tag}"])
         diff = run(["git", "-C", str(repo), "diff", "--no-ext-diff", "--unified=0", old_tag, new_tag, "--", "openair1", "openair2"])
+        producers = producer_report(producer_signatures(repo, old_tag), producer_signatures(repo, new_tag))
 
-    report = markdown_report(old_tag, new_tag, parse_diff(diff), opts.repository)
+    report = markdown_report(old_tag, new_tag, parse_diff(diff), opts.repository, producers)
     output = Path(opts.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(report, encoding="utf-8")

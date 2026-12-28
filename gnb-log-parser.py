@@ -175,7 +175,7 @@ def parse_logs():
                         if rssi := re.search(r"\) RSSI (-?\d+(?:\.\d+)?), BLER", line):
                             get_or_create_metric("oai_gnb_mac_pucch_rssi", "PUCCH RSSI", ["rnti"]).labels(rnti=current_rnti).set(float(rssi.group(1)))
 
-                    if match := re.search(r"UE .*?ulsch_rounds (\d+)(?:/(\d+))?(?:/(\d+))?(?:/(\d+))?(?:/\d+)*, ulsch_errors (\d+), ulsch_DTX (\d+), BLER ([\d.]+) MCS \((\d+)\) (\d+) \(Qm (\d+) deltaMCS ([+-]?\d+(?:\.\d+)?)(?: dB)?\) NPRB (\d+) SNR ([+-]?\d+(?:\.\d+)?) \(([+-]?\d+(?:\.\d+)?)\)(?: dB)?(?: RSSI -?\d+(?:\.\d+)?)? CCE fail (\d+)(?:, goodput ([\d.]+) Mbps)?", line):
+                    if match := re.search(r"UE .*?ulsch_rounds (\d+)(?:/(\d+))?(?:/(\d+))?(?:/(\d+))?(?:/\d+)*(?:, cosched \d+)?, ulsch_errors (\d+), ulsch_DTX (\d+), BLER ([\d.]+) MCS \((\d+)\) (\d+) \(Qm (\d+) deltaMCS ([+-]?\d+(?:\.\d+)?)(?: dB)?\) NPRB (\d+) SNR ([+-]?\d+(?:\.\d+)?) \(([+-]?\d+(?:\.\d+)?)\)(?: dB)?(?: RSSI -?\d+(?:\.\d+)?)? CCE fail (\d+)(?:, goodput ([\d.]+) Mbps)?", line):
                         for i, v in enumerate(re.search(r"ulsch_rounds ([\d/]+)", line).group(1).split("/")):
                             r = chr(ord("a") + i)
                             get_or_create_metric(f"oai_gnb_mac_ulsch_rounds_{r}", f"ULSCH HARQ Round {r.upper()}", ["rnti"]).labels(rnti=current_rnti).set(int(v))
